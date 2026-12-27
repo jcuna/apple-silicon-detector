@@ -1,5 +1,12 @@
 # Apple Silicon Detector for Frigate
 
+**Maintained worker edition** — See [WORKERS.md](WORKERS.md) for the
+headless YOLO and ArcFace services, independent Python environment,
+LaunchAgents, replay tests, rollback and upstream merges. Development
+happens on `develop`. Verified releases land on `smarthome`, while `main`
+tracks upstream. The interactive app instructions below remain available
+for standalone use.
+
 An optimized object detection client for Frigate that leverages Apple Silicon's Neural Engine for high-performance inference using ONNX Runtime. Provides seamless integration with Frigate's ZMQ detector plugin.
 
 ## Features

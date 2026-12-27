@@ -3,3 +3,11 @@ models/*
 pyvenv.cfg
 __pycache__
 macos/FrigateDetector.app
+.venv/
+*.onnx
+*.key
+*.key_secret
+*.npz
+*.mlmodelc/
+*.log
+.DS_Store

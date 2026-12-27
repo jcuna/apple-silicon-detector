@@ -1,0 +1,8 @@
+# Native workers on Apple Silicon, Python 3.11. One OpenCV distribution owns cv2.
+numpy==2.4.6
+opencv-python-headless==4.13.0.92
+onnxruntime==1.32.0
+pyzmq==27.1.0
+flatbuffers==26.12.11
+packaging==26.4
+protobuf==7.37.1

@@ -24,6 +24,7 @@ import time
 # before onnxruntime is imported
 os.environ["ORT_DISABLE_TELEMETRY"] = "1"
 
+import cv2  # noqa: E402
 import numpy as np  # noqa: E402
 import onnxruntime as ort  # noqa: E402
 import zmq  # noqa: E402
@@ -38,6 +39,10 @@ logging.basicConfig(
     level=logging.INFO, format="%(asctime)s - %(name)s - %(levelname)s - %(message)s"
 )
 logger = logging.getLogger(__name__)
+
+
+# Evaluate the original float32 division exactly once per possible pixel.
+_NORMALIZED_PIXELS = np.arange(256, dtype=np.float32) / 255
 
 
 class ZmqOnnxClient:
@@ -352,6 +357,12 @@ class ZmqOnnxClient:
 
             dtype = np.dtype(dtype_str)
             tensor = np.frombuffer(tensor_bytes, dtype=dtype).reshape(shape)
+            if header.get("normalize_uint8") is True:
+                if tensor.dtype != np.uint8:
+                    raise ValueError("Expected uint8 pixels for normalization")
+                # A 2D single-channel view preserves the original byte order.
+                pixels = tensor.reshape(-1, tensor.shape[-1])
+                tensor = cv2.LUT(pixels, _NORMALIZED_PIXELS).reshape(tensor.shape)
             return tensor, header
 
         except Exception as e:
@@ -551,6 +562,7 @@ class ZmqOnnxClient:
                 response_header = {
                     "model_available": True,
                     "model_loaded": True,
+                    "normalize_uint8": True,
                     "model_name": model_name,
                     "message": f"Model {model_name} already loaded",
                 }
@@ -560,6 +572,7 @@ class ZmqOnnxClient:
                 response_header = {
                     "model_available": True,
                     "model_loaded": True,
+                    "normalize_uint8": True,
                     "model_name": model_name,
                     "message": f"Model {model_name} loaded successfully",
                 }
@@ -609,6 +622,7 @@ class ZmqOnnxClient:
                 response_header = {
                     "model_saved": True,
                     "model_loaded": True,
+                    "normalize_uint8": True,
                     "model_name": model_name,
                     "message": f"Model {model_name} saved and loaded successfully",
                 }
@@ -651,7 +665,9 @@ class ZmqOnnxClient:
 
             while True:
                 try:
-                    frames = self.socket.recv_multipart()
+                    # Decode the JSON header, but keep the image in its ZMQ buffer.
+                    message = self.socket.recv_multipart(copy=False)
+                    frames = [message[0].bytes, *(part.buffer for part in message[1:])]
                     tensor, header = self._decode_request(frames)
 
                     if "model_request" in header:
