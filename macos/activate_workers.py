@@ -26,6 +26,21 @@ def validate(source):
             raise ValueError(f"Missing runtime or script for {label}")
 
 
+def bootstrap(target):
+    # bootout can return before launchd has released the old service label.
+    # Retry only a transient I/O error, including during rollback.
+    command = ["launchctl", "bootstrap", DOMAIN, str(target)]
+    for delay in (0, 0.25, 0.5, 1, 2, 3):
+        if delay:
+            time.sleep(delay)
+        result = subprocess.run(command, capture_output=True, text=True)
+        if result.returncode == 0:
+            return
+        if result.returncode != 5:
+            break
+    raise RuntimeError(f"Cannot load {target.name}: {result.stderr.strip()}")
+
+
 def switch(source, label):
     target = AGENTS / (label + ".plist")
     job = f"{DOMAIN}/{label}"
@@ -40,7 +55,7 @@ def switch(source, label):
             os.replace(staging, target)
         finally:
             staging.unlink(missing_ok=True)
-    subprocess.run(["launchctl", "bootstrap", DOMAIN, str(target)], check=True)
+    bootstrap(target)
     deadline = time.monotonic() + 25
     while time.monotonic() < deadline:
         status = subprocess.run(
