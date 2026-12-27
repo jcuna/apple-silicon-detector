@@ -1,5 +1,7 @@
 """Run the local Frigate receiver under launchd without an interactive shell."""
 
+import logging
+import os
 import sys
 from pathlib import Path
 
@@ -16,6 +18,14 @@ def main():
         raise RuntimeError("Cannot start detector without the configured model")
     if "CoreMLExecutionProvider" not in client.session.get_providers():
         raise RuntimeError("CoreML unavailable")
+    if os.getenv("FRIGATE_NATIVE_YOLO") == "1":
+        try:
+            from native_yolo import NativeYolo
+
+            client.session = NativeYolo(client.session, model)
+            logging.info("Direct CoreML YOLO active, startup outputs match")
+        except Exception:
+            logging.exception("Native YOLO unavailable, keeping ONNX Runtime")
     client.start_server()
 
 

@@ -6,7 +6,7 @@ import sys
 import tempfile
 import unittest
 from pathlib import Path
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import numpy as np
 import zmq
@@ -33,6 +33,26 @@ class WorkerTests(unittest.TestCase):
             )
             self.assertEqual(actual.dtype, np.float32)
             self.assertEqual(actual.tobytes(), expected.tobytes())
+
+    def test_compact_arcface(self):
+        pixels = np.arange(112 * 112 * 3, dtype=np.uint8).reshape(face.SHAPE)
+        normalized = pixels.astype(np.float32) / 127.5 - 1.0
+        compact = face.COMPACT + face.MODEL + pixels.tobytes()
+        legacy = face.MODEL + normalized.tobytes()
+        for request in (legacy, compact):
+            result = face.decode(request)
+            self.assertEqual(result.dtype, np.float32)
+            self.assertEqual(result.shape, face.SHAPE)
+            self.assertEqual(result.tobytes(), normalized.tobytes())
+        for request in (
+            compact[:-1],
+            compact + b"x",
+            face.COMPACT + bytes(32) + pixels.tobytes(),
+            legacy[: len(compact)],
+            face.MODEL + np.full(face.SHAPE, np.nan, np.float32).tobytes(),
+            face.MODEL + np.full(face.SHAPE, 1.1, np.float32).tobytes(),
+        ):
+            self.assertIsNone(face.decode(request))
 
     def test_embedding_output(self):
         session = Mock()
@@ -74,7 +94,24 @@ class WorkerTests(unittest.TestCase):
                 self.assertTrue(Path(args[3]).is_file())
                 self.assertEqual(".test" in path.name, int(args[-1]) > 10000)
                 ports.add(int(args[-1]))
+                self.assertNotIn("FRIGATE_NATIVE_YOLO", spec["EnvironmentVariables"])
             self.assertEqual(ports, {5555, 5556, 15555, 15556})
+
+            native = library / "native"
+            with patch.object(stage_workers.subprocess, "run") as build:
+                stage_workers.stage(native, cache, keys, library, native_yolo=True)
+            build.assert_called_once()
+            self.assertIn("CoreML", build.call_args.args[0])
+            self.assertEqual(
+                (native / "models/yolo.sha256").read_text(),
+                stage_workers.digest(cache / "yolo.onnx"),
+            )
+            for path in native.glob("*.plist"):
+                env = plistlib.loads(path.read_bytes())["EnvironmentVariables"]
+                self.assertEqual(
+                    env.get("FRIGATE_NATIVE_YOLO"),
+                    "1" if "detector" in path.name else None,
+                )
 
 
 if __name__ == "__main__":

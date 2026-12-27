@@ -87,7 +87,7 @@ def compare(name, port, samples):
     )
 
 
-def objects():
+def objects(limit=32):
     count = 0
     for event in json.loads(fetch("events?limit=150&include_thumbnails=0")):
         if event["label"] not in {"car", "person", "cat", "dog", "bird"}:
@@ -110,7 +110,7 @@ def objects():
         )
         yield [json.dumps(header).encode(), pixels.tobytes()]
         count += 1
-        if count == 32:
+        if count == limit:
             return
 
 

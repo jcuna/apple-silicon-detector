@@ -5,6 +5,7 @@ import hashlib
 import os
 import plistlib
 import shutil
+import subprocess
 import sys
 import tempfile
 from pathlib import Path
@@ -52,7 +53,7 @@ def agent(release, library, keys, name, testing):
     }
 
 
-def stage(release, cache, keys, library):
+def stage(release, cache, keys, library, *, native_yolo=False):
     if release.exists():
         raise FileExistsError("Choose a new release directory")
     for path in (
@@ -76,9 +77,32 @@ def stage(release, cache, keys, library):
             shutil.copyfile(model, copy)
             if digest(copy) != digest(model):
                 raise ValueError("Model changed while staging")
+        if native_yolo:
+            (root / "models/yolo.sha256").write_text(digest(root / "models/yolo.onnx"))
+            subprocess.run(
+                [
+                    "xcrun",
+                    "clang",
+                    "-O3",
+                    "-fobjc-arc",
+                    "-Wall",
+                    "-Werror",
+                    "-dynamiclib",
+                    "-framework",
+                    "CoreML",
+                    "-framework",
+                    "Foundation",
+                    str(SOURCE / "detector/native_yolo.m"),
+                    "-o",
+                    str(root / "detector/native_yolo.dylib"),
+                ],
+                check=True,
+            )
         for testing in (True, False):
             for name in ("detector", "arcface"):
                 spec = agent(release, library, keys, name, testing)
+                if native_yolo and name == "detector":
+                    spec["EnvironmentVariables"]["FRIGATE_NATIVE_YOLO"] = "1"
                 with (root / (spec["Label"] + ".plist")).open("xb") as stream:
                     plistlib.dump(spec, stream)
         root.rename(release)
@@ -95,9 +119,18 @@ if __name__ == "__main__":
         type=Path,
         default=library / "Application Support/SmarthomeArcFace/keys",
     )
+    parser.add_argument(
+        "--native-yolo",
+        action="store_true",
+        help="Build and enable direct CoreML for compatible YOLO releases",
+    )
     args = parser.parse_args()
     if sys.prefix == sys.base_prefix:
         parser.error("Run with the worker virtual environment's Python")
     stage(
-        args.release.resolve(), args.model_cache.resolve(), args.keys.resolve(), library
+        args.release.resolve(),
+        args.model_cache.resolve(),
+        args.keys.resolve(),
+        library,
+        native_yolo=args.native_yolo,
     )

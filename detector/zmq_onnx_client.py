@@ -369,7 +369,9 @@ class ZmqOnnxClient:
             logger.error(f"Failed to decode request: {e}")
             raise
 
-    def _run_inference(self, tensor: np.ndarray, header: dict) -> np.ndarray:
+    def _run_inference(
+        self, tensor: np.ndarray, header: dict, profile: dict | None = None
+    ) -> np.ndarray:
         """
         Run ONNX inference on the input tensor.
 
@@ -405,13 +407,14 @@ class ZmqOnnxClient:
                 input_data = {input_name: tensor}
 
             # Run inference
-            if logger.isEnabledFor(logging.DEBUG):
-                t_start = time.perf_counter()
+            debug = logger.isEnabledFor(logging.DEBUG)
+            if debug or profile is not None:
+                t_start = time.perf_counter_ns()
 
             outputs = self.session.run(None, input_data)
 
-            if logger.isEnabledFor(logging.DEBUG):
-                t_after_onnx = time.perf_counter()
+            if debug or profile is not None:
+                t_after_onnx = time.perf_counter_ns()
 
             if model_type == "yolo-generic" or model_type == "yologeneric":
                 result = post_process_yolo(outputs, width, height)
@@ -420,11 +423,16 @@ class ZmqOnnxClient:
             elif model_type == "rfdetr":
                 result = post_process_rfdetr(outputs)
 
-            if logger.isEnabledFor(logging.DEBUG):
-                t_after_post = time.perf_counter()
-                onnx_ms = (t_after_onnx - t_start) * 1000.0
-                post_ms = (t_after_post - t_after_onnx) * 1000.0
-                total_ms = (t_after_post - t_start) * 1000.0
+            if debug or profile is not None:
+                t_after_post = time.perf_counter_ns()
+                model_ns = t_after_onnx - t_start
+                post_ns = t_after_post - t_after_onnx
+                if profile is not None:
+                    profile.update(model_ns=model_ns, post_ns=post_ns)
+            if debug:
+                onnx_ms = model_ns / 1e6
+                post_ms = post_ns / 1e6
+                total_ms = onnx_ms + post_ms
                 logger.debug(
                     f"Inference timing: onnx={onnx_ms:.2f}ms, post={post_ms:.2f}ms, total={total_ms:.2f}ms"
                 )
@@ -492,7 +500,9 @@ class ZmqOnnxClient:
         logger.debug("Falling back to default input size (320x320)")
         return 320, 320
 
-    def _build_response(self, result: np.ndarray) -> list[bytes]:
+    def _build_response(
+        self, result: np.ndarray, profile: dict | None = None
+    ) -> list[bytes]:
         """
         Build the response message.
 
@@ -509,6 +519,10 @@ class ZmqOnnxClient:
                 "dtype": str(result.dtype.name),
                 "timestamp": time.time(),
             }
+            if profile and "model_ns" in profile:
+                header["timing_v1"] = profile
+                if getattr(self.session, "last_native", False) is True:
+                    header["native_coreml"] = True
             header_bytes = json.dumps(header).encode("utf-8")
 
             # Convert result to bytes
@@ -667,6 +681,7 @@ class ZmqOnnxClient:
                 try:
                     # Decode the JSON header, but keep the image in its ZMQ buffer.
                     message = self.socket.recv_multipart(copy=False)
+                    received = time.perf_counter_ns()
                     frames = [message[0].bytes, *(part.buffer for part in message[1:])]
                     tensor, header = self._decode_request(frames)
 
@@ -680,9 +695,12 @@ class ZmqOnnxClient:
                         response = self._handle_model_data(header, model_data)
                         self.socket.send_multipart(response)
                     elif tensor is not None:
-                        # Regular inference request (2 frames) - always handle this
+                        # Return durations only, never timestamps across clock domains.
+                        profile = None
+                        if header.get("timing_v1") is True:
+                            profile = {"decode_ns": time.perf_counter_ns() - received}
                         if self.model_ready and self.session is not None:
-                            result = self._run_inference(tensor, header)
+                            result = self._run_inference(tensor, header, profile)
                         else:
                             result = self.zero_result
                             if not self.model_ready:
@@ -690,7 +708,7 @@ class ZmqOnnxClient:
                                     "Model not ready, returning zero detections"
                                 )
 
-                        response = self._build_response(result)
+                        response = self._build_response(result, profile)
                         self.socket.send_multipart(response)
                     else:
                         # Unknown request type - send zero detections instead of error

@@ -17,6 +17,8 @@ MODEL = bytes.fromhex(
 )
 SHAPE = (1, 3, 112, 112)
 SIZE = len(MODEL) + 3 * 112 * 112 * 4
+COMPACT = b"arcface-u8-v1"
+COMPACT_SIZE = len(COMPACT) + len(MODEL) + 3 * 112 * 112
 
 
 def prepare(host, client):
@@ -69,6 +71,18 @@ def infer(session, data):
     return result.tobytes()
 
 
+def decode(request):
+    """Accept authenticated, model-bound requests in either wire format."""
+    if len(request) == COMPACT_SIZE and request.startswith(COMPACT + MODEL):
+        pixels = np.frombuffer(request, np.uint8, offset=len(COMPACT) + len(MODEL))
+        return pixels.reshape(SHAPE).astype(np.float32) / 127.5 - 1.0
+    if len(request) == SIZE and request.startswith(MODEL):
+        data = np.frombuffer(request, "<f4", offset=len(MODEL)).reshape(SHAPE)
+        if np.isfinite(data).all() and data.min() >= -1 and data.max() <= 1:
+            return data
+    return None
+
+
 def serve(host, session, port):
     context = zmq.Context.instance()
     auth = ThreadAuthenticator(context)
@@ -90,15 +104,11 @@ def serve(host, session, port):
             while True:
                 parts = sock.recv_multipart()
                 request = parts[0]
-                if (
-                    len(parts) != 1
-                    or len(request) != SIZE
-                    or not request.startswith(MODEL)
-                ):
-                    sock.send(b"")
+                if len(parts) == 1 and request == MODEL + COMPACT:
+                    sock.send(COMPACT)
                     continue
-                data = np.frombuffer(request, "<f4", offset=len(MODEL)).reshape(SHAPE)
-                if not np.isfinite(data).all() or data.min() < -1 or data.max() > 1:
+                data = decode(request) if len(parts) == 1 else None
+                if data is None:
                     sock.send(b"")
                     continue
                 # On a runtime error launchd reloads the model. Frigate falls
