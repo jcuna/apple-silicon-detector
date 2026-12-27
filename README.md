@@ -19,14 +19,26 @@ An optimized object detection client for Frigate that leverages Apple Silicon's 
 
 ## Quick Start
 
-### Option A: macOS App (no terminal required)
+### Option A — Standalone macOS app
 
-1. Download the latest `FrigateDetector.app.zip` from the Releases page.
-2. Unzip it and open `FrigateDetector.app` (first run: right‑click → Open to bypass Gatekeeper).
-3. A Terminal window will appear and automatically:
-   - create a local `venv/`
-   - install dependencies
-   - start the detector with `--model AUTO`
+[Download FrigateDetector.app.zip](https://github.com/jcuna/apple-silicon-detector/releases/latest/download/FrigateDetector.app.zip)
+and the [SHA-256 checksum](https://github.com/jcuna/apple-silicon-detector/releases/latest/download/FrigateDetector.app.zip.sha256)
+from [this fork's releases](https://github.com/jcuna/apple-silicon-detector/releases).
+
+1. Use an Apple Silicon Mac with Python 3.11 on the command line. In the
+   download folder run `shasum -a 256 -c FrigateDetector.app.zip.sha256`.
+2. Extract the ZIP and open FrigateDetector.app. The bundle is unsigned
+   and unnotarized. If macOS blocks it, the source installation below
+   is available.
+3. Terminal opens for standalone object detection. On first launch the
+   app installs pinned dependencies into
+   `~/Library/Application Support/FrigateDetector/standalone`. It uses
+   AUTO mode so Frigate can supply the model. Press Ctrl+C to stop.
+
+The app exits if port 5555 is occupied. For automatic login startup, crash
+recovery and ArcFace, use the [worker guide](WORKERS.md) from the
+[production branch](https://github.com/jcuna/apple-silicon-detector/tree/smarthome).
+Do not add the standalone app to Open at Login on a managed Mac.
 
 ### Option B: Makefile
 
@@ -35,7 +47,7 @@ make install
 make run
 ```
 
-The detector will automatically use the model in the Frigate communication and start communicating with Frigate. See [the Frigate documentation](https://deploy-preview-19787--frigate-docs.netlify.app/configuration/object_detectors#apple-silicon-detector) for instructions on setting up the detector.
+The detector will automatically use the model in the Frigate communication and start communicating with Frigate. See [the Frigate documentation](https://docs.frigate.video/configuration/object_detectors#apple-silicon-detector) for instructions on setting up the detector.
 
 ## What's Included
 

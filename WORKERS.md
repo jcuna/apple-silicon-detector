@@ -25,12 +25,18 @@ credentials, images or embeddings belong in Git.
 
 ## Bring in upstream changes
 
-Keep `origin` pointed at the fork and `upstream` at
+Clone `git@github.com:jcuna/apple-silicon-detector.git` and keep `origin`
+pointed at that fork. Use `upstream` only to fetch from
 [frigate-nvr/apple-silicon-detector](https://github.com/frigate-nvr/apple-silicon-detector).
 Use a clean working tree. Fetch and review the changes before merging.
 If main has diverged, investigate before continuing.
 
 ```sh
+# One-time setup for a fresh clone
+git remote add upstream https://github.com/frigate-nvr/apple-silicon-detector.git
+git remote set-url --push upstream DISABLED
+git config remote.pushDefault origin
+
 git fetch upstream --tags
 git fetch origin
 git switch main
@@ -46,7 +52,7 @@ git merge main
 Run the offline checks and stage the merge. Review model formats, dependency
 pins, transport compatibility, numerical agreement, and median and tail
 latency. After verification, publish develop and promote only the tested
-commit. Leave the default branch on main to preserve the upstream mirror.
+commit. The default branch is `smarthome`. Keep `main` as a clean upstream mirror.
 
 ```sh
 git push origin develop

@@ -11,3 +11,4 @@ macos/FrigateDetector.app
 *.mlmodelc/
 *.log
 .DS_Store
+macos/dist/

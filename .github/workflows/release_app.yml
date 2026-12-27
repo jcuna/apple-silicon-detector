@@ -1,37 +1,21 @@
-name: Build macOS App on Release
-
+name: Build standalone Mac app
 on:
   release:
     types: [published]
 
 jobs:
   build-macos-app:
-    name: Build .app and Upload Asset
+    if: ${{ !contains(github.event.release.assets.*.name, 'FrigateDetector.app.zip') }}
     runs-on: macos-latest
     permissions:
       contents: write
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
-
-      - name: Ensure scripts are executable
-        run: |
-          chmod +x macos/scripts/*.sh
-
-      - name: Build app bundle
-        run: |
-          macos/scripts/build_app.sh
-
-      - name: Zip app bundle
-        run: |
-          cd macos
-          ditto -c -k --sequesterRsrc --keepParent FrigateDetector.app FrigateDetector.app.zip
-
-      - name: Upload asset to release
-        uses: softprops/action-gh-release@v2
+      - uses: actions/checkout@v4
         with:
-          files: macos/FrigateDetector.app.zip
+          persist-credentials: false
+      - run: macos/scripts/build_app.sh
+      - name: Upload app and checksum
         env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-
-
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          TAG: ${{ github.event.release.tag_name }}
+        run: gh release upload "$TAG" macos/dist/FrigateDetector.app.zip macos/dist/FrigateDetector.app.zip.sha256
