@@ -53,7 +53,7 @@ def agent(release, library, keys, name, testing):
     }
 
 
-def stage(release, cache, keys, library, *, native_yolo=False):
+def stage(release, cache, keys, library, *, native_yolo=False, metrics_socket=None):
     if release.exists():
         raise FileExistsError("Choose a new release directory")
     for path in (
@@ -101,6 +101,10 @@ def stage(release, cache, keys, library, *, native_yolo=False):
         for testing in (True, False):
             for name in ("detector", "arcface"):
                 spec = agent(release, library, keys, name, testing)
+                if metrics_socket:
+                    spec["EnvironmentVariables"]["DETECTOR_METRICS_SOCKET"] = str(
+                        metrics_socket
+                    ) + (".test" if testing else "")
                 if native_yolo and name == "detector":
                     spec["EnvironmentVariables"]["FRIGATE_NATIVE_YOLO"] = "1"
                 with (root / (spec["Label"] + ".plist")).open("xb") as stream:
@@ -124,6 +128,11 @@ if __name__ == "__main__":
         action="store_true",
         help="Build and enable direct CoreML for compatible YOLO releases",
     )
+    parser.add_argument(
+        "--metrics-socket",
+        type=Path,
+        help="Send anonymous timings to a local dashboard Unix socket (test jobs append .test)",
+    )
     args = parser.parse_args()
     if sys.prefix == sys.base_prefix:
         parser.error("Run with the worker virtual environment's Python")
@@ -133,4 +142,5 @@ if __name__ == "__main__":
         args.keys.resolve(),
         library,
         native_yolo=args.native_yolo,
+        metrics_socket=args.metrics_socket.resolve() if args.metrics_socket else None,
     )

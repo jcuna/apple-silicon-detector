@@ -1,5 +1,9 @@
 # Maintaining the Apple Silicon workers
 
+The optional [Detector Console](dashboard/README.md) runs separately from
+both workers. To report per-request timings, include the console's
+`--metrics-socket` option when staging a new worker release.
+
 The fork carries the compact ZMQ receiver directly in the source tree. No
 patching of an app bundle is necessary. The optional ArcFace service and
 both LaunchAgents run independently of the interactive macOS app.

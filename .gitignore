@@ -12,3 +12,9 @@ macos/FrigateDetector.app
 *.log
 .DS_Store
 macos/dist/
+
+# Local console builds and private state
+dashboard/ui/node_modules/
+dashboard/dist/
+*.sqlite*
+*.token

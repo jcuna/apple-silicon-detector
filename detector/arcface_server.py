@@ -5,6 +5,7 @@ import hashlib
 import logging
 import os
 import shutil
+import time
 from pathlib import Path
 
 import numpy as np
@@ -60,8 +61,10 @@ def load_model(path):
     return session
 
 
-def infer(session, data):
+def infer(session, data, timing=None):
     result = session.run(None, {"data": data})[0]
+    if timing is not None:
+        timing.append(time.perf_counter_ns())
     if (
         result.shape != (1, 512)
         or result.dtype != np.float32
@@ -84,6 +87,11 @@ def decode(request):
 
 
 def serve(host, session, port):
+    metrics = None
+    if os.getenv("DETECTOR_METRICS_SOCKET"):
+        from worker_metrics import Reporter
+
+        metrics = Reporter(2)
     context = zmq.Context.instance()
     auth = ThreadAuthenticator(context)
     auth.start()
@@ -103,6 +111,7 @@ def serve(host, session, port):
             logging.info("ArcFace CoreML ready on loopback")
             while True:
                 parts = sock.recv_multipart()
+                start = time.perf_counter_ns()
                 request = parts[0]
                 if len(parts) == 1 and request == MODEL + COMPACT:
                     sock.send(COMPACT)
@@ -113,7 +122,17 @@ def serve(host, session, port):
                     continue
                 # On a runtime error launchd reloads the model. Frigate falls
                 # back locally if a response is missing, late or invalid.
-                sock.send(infer(session, data))
+                if metrics is None:
+                    sock.send(infer(session, data))
+                else:
+                    timing = []
+                    ready = time.perf_counter_ns()
+                    reply = infer(session, data, timing)
+                    done = time.perf_counter_ns()
+                    sock.send(reply)
+                    metrics.emit(
+                        start, ready - start, timing[0] - ready, done - timing[0]
+                    )
     finally:
         auth.stop()
 

@@ -26,6 +26,10 @@ def main():
             logging.info("Direct CoreML YOLO active, startup outputs match")
         except Exception:
             logging.exception("Native YOLO unavailable, keeping ONNX Runtime")
+    if os.getenv("DETECTOR_METRICS_SOCKET"):
+        from worker_metrics import Reporter
+
+        client.metrics = Reporter(1)
     client.start_server()
 
 

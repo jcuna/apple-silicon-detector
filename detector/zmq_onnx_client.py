@@ -66,6 +66,7 @@ class ZmqOnnxClient:
             session_options: ONNX Runtime session options
         """
         self.endpoint = endpoint
+        self.metrics = None
         self.model_path = model_path
         self.providers = providers or ["CoreMLExecutionProvider"]
         self.current_model = None
@@ -697,7 +698,9 @@ class ZmqOnnxClient:
                     elif tensor is not None:
                         # Return durations only, never timestamps across clock domains.
                         profile = None
-                        if header.get("timing_v1") is True:
+                        requested = header.get("timing_v1") is True
+                        metrics = getattr(self, "metrics", None)
+                        if requested or metrics is not None:
                             profile = {"decode_ns": time.perf_counter_ns() - received}
                         if self.model_ready and self.session is not None:
                             result = self._run_inference(tensor, header, profile)
@@ -708,8 +711,17 @@ class ZmqOnnxClient:
                                     "Model not ready, returning zero detections"
                                 )
 
-                        response = self._build_response(result, profile)
+                        response = self._build_response(
+                            result, profile if requested else None
+                        )
                         self.socket.send_multipart(response)
+                        if metrics and profile and "model_ns" in profile:
+                            metrics.emit(
+                                received,
+                                profile["decode_ns"],
+                                profile["model_ns"],
+                                profile["post_ns"],
+                            )
                     else:
                         # Unknown request type - send zero detections instead of error
                         logger.warning("Unknown request type, sending zero detections")

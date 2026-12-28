@@ -7,6 +7,11 @@ happens on `develop`. Verified releases land on `smarthome`, while `main`
 tracks upstream. The interactive app instructions below remain available
 for standalone use.
 
+[Detector Console](dashboard/README.md) is an optional local web UI for
+live YOLO and ArcFace status, performance history, logs, diagnostics and
+authenticated controls. Its own LaunchAgent can stop independently of both
+workers.
+
 An optimized object detection client for Frigate that leverages Apple Silicon's Neural Engine for high-performance inference using ONNX Runtime. Provides seamless integration with Frigate's ZMQ detector plugin.
 
 ## Features
