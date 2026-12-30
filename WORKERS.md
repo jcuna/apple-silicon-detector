@@ -255,3 +255,85 @@ For a first install with no existing jobs, turn off the interactive app's
 Open at Login entry and ensure both ports are free. Install only the two
 production plists from the release into `~/Library/LaunchAgents` with mode
 0600 and bootstrap each using `launchctl bootstrap "$domain" "$plist"`.
+
+## Optional second YOLO worker
+
+For sustained region backlogs, Frigate can dispatch from its shared queue
+to two independent instances of the **same** ONNX Runtime CoreML detector.
+Each has its own loopback REP socket, process, session and model cache.
+A camera waits for its current region before submitting another. No request
+is broadcast or batched. The second worker has its own launchd restart
+policy. It uses 5557 in production and 15557 in staging. ArcFace stays on
+5556. The interactive app and single-worker installation are unchanged.
+
+Test first. Concurrent inference can increase individual request time and
+compete with face recognition. Compare completed regions per second, camera
+processing and skips under comparable motion. Lower latency under light
+load alone does not establish an improvement.
+
+### Stage and compare
+
+Set `release` to the primary release and `py` to its venv Python as above.
+Keep the existing primary and its model available. Choose a fresh path for
+`second`. The staging tool checks the primary Python path, receiver code
+and copied weight digest, and inherits the primary timing socket if enabled.
+It stages only YOLO and requires the standard ONNX Runtime worker.
+
+```sh
+umask 077
+second="$base/releases/parallel-$(date +%Y%m%d-%H%M%S)"
+"$py" -B macos/stage_secondary.py "$second" --primary "$release"
+domain="gui/$(id -u)"
+label=com.smarthome.detector-secondary
+launchctl bootstrap "$domain" "$second/$label.test.plist"
+```
+
+Start the primary and ArcFace test agents as described above. Wait until
+all test listeners are ready. From the fork root, use Bash with pipefail.
+These replays run only on test ports, use the local Frigate API and gallery,
+and keep images, vectors and identity results in memory. They compete with
+production for hardware. The eight-request backlog estimate assumes a
+continuously occupied FIFO and is separate from measured ZMQ round trips.
+
+```bash
+set -o pipefail
+(
+  sed '/^if __name__ == "__main__":/,$d' test/compare_workers.py
+  sed '/^from compare_workers import /d' test/profile_parallel.py
+) | docker exec -i frigate python3 - --rounds 4 --count 128
+
+(
+  sed '/^if __name__ == "__main__":/,$d' test/compare_workers.py
+  sed '/^from compare_workers import /d; /^def main():/,$d' test/profile_parallel.py
+  sed '/^from compare_workers import /d; /^from profile_parallel import /d' test/profile_parallel_faces.py
+) | docker exec -i frigate python3 -
+```
+
+The first replay requires positive reference detections and compares the
+complete output bytes. The second alternates one and two busy workers,
+checks every YOLO reply, and compares ArcFace vectors, labels, scores and
+weighted votes. Neither test establishes accuracy on unseen data.
+
+### Activate and revert
+
+Unload the three test jobs after verification. For first activation,
+ensure 5557 is free and no secondary plist exists. Install only the new
+job and verify its loopback listener before enabling a second Frigate
+detector. Preserve the first worker, its configuration and ArcFace.
+
+```sh
+target="$HOME/Library/LaunchAgents/$label.plist"
+test ! -e "$target" && install -m 600 "$second/$label.plist" "$target" &&
+  launchctl bootstrap "$domain" "$target"
+/usr/sbin/lsof -nP -iTCP:5557 -sTCP:LISTEN
+```
+
+Duplicate the existing ZMQ entry under Frigate's `detectors`, give the
+copy a unique name, and change only its endpoint port to 5557. Validate
+and restart Frigate. Confirm two initialized detectors, matching weights,
+healthy streams and fresh recordings. When upgrading the primary, restage
+the secondary from the same release and recheck parity before enabling
+both. For rollback, remove the second detector from Frigate first, validate,
+restart and verify the remaining detector, then boot out the secondary
+job and move its plist outside LaunchAgents. Never leave a configured
+consumer pointing to a missing server.

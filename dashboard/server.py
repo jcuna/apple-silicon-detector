@@ -73,7 +73,7 @@ class Console:
                 state, workers, lines = await asyncio.to_thread(
                     lambda: (
                         host.system(),
-                        {k: host.worker(k) for k in host.JOBS},
+                        host.workers(),
                         host.logs(),
                     )
                 )
@@ -94,6 +94,12 @@ class Console:
                             else "unavailable"
                         )
                         changes.append((ts, name, status, d["pid"]))
+                    if prev and "secondary" in d and "secondary" in prev:
+                        other = d["secondary"]
+                        if other["pid"] != prev["secondary"]["pid"]:
+                            changes.append(
+                                (ts, name, "secondary PID changed", other["pid"])
+                            )
                     batch[name].update(cpu=d["cpu"], mem=d["mem"])
                     d["rate"] = round(batch[name]["n"] / span, 2)
                     d["last"] = self.collector.last.get(name)
@@ -131,11 +137,24 @@ class Console:
     async def poll_frigate(self):
         while True:
             try:
-                self.frigate = (
+                snapshot = (
                     await asyncio.to_thread(host.frigate)
                     if self.settings.monitor_frigate
                     else {"status": "disabled"}
                 )
+                rates = snapshot.pop("camera_rates", {})
+                self.frigate = snapshot
+                if rates and snapshot.get("sample_time"):
+                    try:
+                        await asyncio.to_thread(
+                            self.db.save_cameras,
+                            snapshot,
+                            rates,
+                            self.settings.retention,
+                        )
+                    except Exception:
+                        logging.exception("Cannot persist Frigate camera rates")
+                        self.frigate["storage_error"] = True
             except Exception:
                 self.frigate = {"status": "offline"}
             await asyncio.sleep(30)

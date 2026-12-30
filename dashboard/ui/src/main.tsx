@@ -53,6 +53,8 @@ type Worker = {
   cpu: number;
   mem: number;
   rate: number;
+  secondary?: Worker;
+  primary_online?: boolean;
   telemetry?: boolean;
   port: number;
   runs: number;
@@ -87,6 +89,10 @@ type Snapshot = {
     face?: number;
     cameras?: number;
     skipped?: number;
+    processed?: number;
+    incoming?: number;
+    detector_count?: number;
+    storage_error?: boolean;
     fps?: number;
     version?: string;
   };
@@ -198,12 +204,24 @@ function WorkerCard({
         <div className="grow">
           <h2>{names[k]}</h2>
           <small>
-            {k === "yolo" ? "Object detection" : "Face recognition"}
+            {w.secondary
+              ? "Object detection · 2 workers"
+              : k === "yolo"
+                ? "Object detection"
+                : "Face recognition"}
           </small>
         </div>
         <Badge
           good={w.online}
-          text={w.online ? "Running" : w.pid ? "Starting" : "Offline"}
+          text={
+            w.online
+              ? "Running"
+              : w.secondary && (w.primary_online || w.secondary.online)
+                ? "Degraded"
+                : w.pid
+                  ? "Starting"
+                  : "Offline"
+          }
         />
         <Button
           size="icon"
@@ -772,13 +790,40 @@ function App() {
           label="SHA-256"
           value={<code title={w.sha}>{w.sha?.slice(0, 16) || "—"}</code>}
         />
-        <h3>Service</h3>
+        <h3>{w.secondary ? "Primary service" : "Service"}</h3>
         <Info label="Release" value={w.release || "—"} />
         <Info label="Local port" value={w.port} />
         <Info label="PID" value={w.pid || "—"} />
         <Info label="Uptime" value={w.pid ? duration(w.uptime) : "—"} />
         <Info label="Launches" value={w.runs} />
         <Info label="Last exit" value={w.exit || "—"} />
+        {w.secondary && (
+          <>
+            <Info
+              label="Primary listener"
+              value={w.primary_online ? "Online" : "Offline"}
+            />
+            <h3>Secondary service</h3>
+            <Info label="Release" value={w.secondary.release || "—"} />
+            <Info label="Local port" value={w.secondary.port} />
+            <Info label="PID" value={w.secondary.pid || "—"} />
+            <Info
+              label="Secondary listener"
+              value={w.secondary.online ? "Online" : "Offline"}
+            />
+            <Info
+              label="Weights"
+              value={
+                !w.secondary.sha || !w.sha
+                  ? "Unavailable"
+                  : w.secondary.sha === w.sha
+                    ? "Match primary"
+                    : "Mismatch"
+              }
+            />
+            <h3>Combined activity</h3>
+          </>
+        )}
         <Info
           label="Last request"
           value={
@@ -788,11 +833,11 @@ function App() {
         <div className="row tools mt-5">
           <Button disabled={!w.online} onClick={() => action(k, "benchmark")}>
             <Activity size={15} />
-            Benchmark
+            {w.secondary ? "Benchmark primary" : "Benchmark"}
           </Button>
           <Button onClick={() => action(k, "restart")}>
             <RotateCw size={15} />
-            Restart
+            {w.secondary ? "Restart primary" : "Restart"}
           </Button>
         </div>
       </article>
@@ -1005,7 +1050,13 @@ function App() {
                   {ids.map((k) => (
                     <Info
                       key={k}
-                      label={names[k] + " · port " + s.workers[k].port}
+                      label={
+                        names[k] +
+                        " · " +
+                        [s.workers[k].port, s.workers[k].secondary?.port]
+                          .filter(Boolean)
+                          .join(" / ")
+                      }
                       value={
                         <Badge
                           good={s.workers[k].online}
@@ -1044,9 +1095,21 @@ function App() {
                   </div>
                   <Info label="Version" value={f.version || "—"} />
                   <Info label="Active cameras" value={f.cameras ?? "—"} />
-                  <Info label="Detection FPS" value={fmt(f.fps)} />
+                  <Info
+                    label="Detector processes"
+                    value={f.detector_count ?? "—"}
+                  />
+                  <Info label="Input FPS" value={fmt(f.incoming)} />
+                  <Info label="Processed FPS" value={fmt(f.processed)} />
+                  <Info label="Region requests/s" value={fmt(f.fps)} />
+                  {f.storage_error && (
+                    <Info label="Camera history" value="Write failed" />
+                  )}
                   <Info label="Skipped FPS" value={fmt(f.skipped)} />
-                  <Info label="Detector latency" value={fmt(f.ms) + " ms"} />
+                  <Info
+                    label="Mean detector latency"
+                    value={fmt(f.ms) + " ms"}
+                  />
                   <Info
                     label="Face processing"
                     value={f.face ? fmt(f.face) + " ms" : "No sample"}

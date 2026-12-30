@@ -132,3 +132,31 @@ CONSOLE_TEST=1 and CONSOLE_TEST_ROOT pointing to a staged worker release.
 Run server.py with the dashboard Python environment. This selects test
 listeners on 15555 and 15556, their .test jobs, and events.sock.test.
 Use the same test socket path when staging those jobs.
+
+### Parallel inference monitoring
+
+An installed secondary YOLO LaunchAgent adds its CPU and memory to the
+YOLO card. Both receivers send the same timing event type, so throughput
+counts completed requests across both, and latency is per request. Neither
+the sum of stage durations nor its ratio to elapsed time is GPU utilization.
+The details panel shows both listeners and compares model fingerprints.
+Benchmark and restart target the primary. Secondary log lines carry a
+port prefix. The diagnostic latency is the unweighted mean of Frigate's
+detector estimates.
+
+With Frigate monitoring configured and enabled, each 30-second poll saves
+camera names and numeric input, processing, skip, region and expected rates
+in the local SQLite camera_samples table under the same retention policy.
+Camera-level rows stay out of the HTTP history response. From the fork root
+on the Mac, inspect the last day or two with:
+
+```sh
+python3.11 macos/camera_report.py --hours 24
+python3.11 macos/camera_report.py --hours 48
+```
+
+The report groups snapshots by detector count. Per-camera rows require
+positive input, and the total requires all listed cameras online. Samples
+are averages of rolling rates, not exact frame counts. Exclude maintenance,
+restarts and benchmark traffic when interpreting changes. Skips refer to
+the detection path, independent of recording and live video.

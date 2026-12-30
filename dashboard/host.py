@@ -21,6 +21,14 @@ JOBS = {
     "yolo": ("detector", 5555, "DetectorAgent.log", "yolo.onnx"),
     "arcface": ("arcface", 5556, "ArcFace.log", "arcface.onnx"),
 }
+SECONDARY = ("detector-secondary", 5557, "DetectorSecondary.log", "yolo.onnx")
+
+
+def has_secondary():
+    root = Path(os.environ["CONSOLE_TEST_ROOT"]) if TEST else AGENTS
+    return (root / (job("secondary")[0] + ".plist")).is_file()
+
+
 DOMAIN = f"gui/{os.getuid()}"
 TEST = os.getenv("CONSOLE_TEST") == "1"
 LOGS = HOME / "Library/Logs/FrigateDetector"
@@ -38,7 +46,7 @@ def command(*args, timeout=3):
 
 
 def job(name):
-    label, port, log, model = JOBS[name]
+    label, port, log, model = SECONDARY if name == "secondary" else JOBS[name]
     return (
         f"com.smarthome.{label}" + (".test" if TEST else ""),
         port + (10000 if TEST else 0),
@@ -127,6 +135,19 @@ def worker(name):
     return d
 
 
+def workers():
+    state = {key: worker(key) for key in JOBS}
+    if has_secondary():
+        primary = state["yolo"]
+        other = worker("secondary")
+        primary["secondary"] = other
+        primary["primary_online"] = primary["online"]
+        primary["online"] = primary["online"] and other["online"]
+        for key in ("mem", "cpu"):
+            primary[key] = round(primary[key] + other[key], 1)
+    return state
+
+
 def system():
     ram = psutil.virtual_memory()
     return dict(
@@ -160,13 +181,30 @@ def frigate():
                     timeout=6,
                 )
             )
-        detector = next(iter(stats["detectors"].values()))
+        detectors = [d["inference_speed"] for d in stats["detectors"].values()]
         return dict(
             status="online",
             version=stats["service"]["version"],
             fps=stats["detection_fps"],
             skipped=stats["skipped_fps"],
-            ms=detector["inference_speed"],
+            ms=round(statistics.mean(detectors), 2),
+            detector_count=len(detectors),
+            processed=stats.get("process_fps"),
+            incoming=stats.get("camera_fps"),
+            sample_time=stats["service"].get("last_updated"),
+            camera_rates={
+                name: [
+                    cam.get(k)
+                    for k in (
+                        "camera_fps",
+                        "process_fps",
+                        "skipped_fps",
+                        "detection_fps",
+                        "expected_fps",
+                    )
+                ]
+                for name, cam in stats["cameras"].items()
+            },
             face=stats.get("embeddings", {}).get("face_recognition_speed"),
             cameras=sum(c["camera_fps"] > 0 for c in stats["cameras"].values()),
             at=time.time(),
@@ -259,11 +297,14 @@ def sanitize(line):
 
 def logs():
     entries = []
-    for name in JOBS:
+    sources = dict(JOBS)
+    if has_secondary():
+        sources["secondary"] = SECONDARY
+    for name, source in sources.items():
         path = (
-            Path(os.environ["CONSOLE_TEST_ROOT"]) / f"{JOBS[name][0]}.test.log"
+            Path(os.environ["CONSOLE_TEST_ROOT"]) / f"{source[0]}.test.log"
             if TEST
-            else LOGS / JOBS[name][2]
+            else LOGS / source[2]
         )
         try:
             with path.open("rb") as f:
@@ -283,9 +324,10 @@ def logs():
             entries.append(
                 dict(
                     at=ts,
-                    worker=name,
+                    worker="yolo" if name == "secondary" else name,
                     level=level.group(),
-                    text=sanitize(raw[level.end() :].lstrip(" -")),
+                    text=("[5557] " if name == "secondary" else "")
+                    + sanitize(raw[level.end() :].lstrip(" -")),
                 )
             )
     return sorted(entries, key=lambda e: e["at"], reverse=True)[:400]

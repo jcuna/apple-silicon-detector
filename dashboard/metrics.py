@@ -89,11 +89,29 @@ class Store:
                 PRAGMA journal_mode=WAL;
                 CREATE TABLE IF NOT EXISTS samples (
                     ts INTEGER PRIMARY KEY, span REAL, data TEXT);
+                CREATE TABLE IF NOT EXISTS camera_samples (
+                    ts INTEGER PRIMARY KEY, detectors INTEGER, rates TEXT);
                 CREATE TABLE IF NOT EXISTS events (
                     ts INTEGER, worker TEXT, status TEXT, pid INTEGER);
                 CREATE INDEX IF NOT EXISTS by_event ON events(ts);
                 """)
         os.chmod(path, 0o600)
+
+    def save_cameras(self, snapshot, rates, days):
+        # Keep camera names local. Multiple polls can see the same stats sample.
+        with closing(sqlite3.connect(self.path)) as db, db:
+            db.execute(
+                "INSERT OR IGNORE INTO camera_samples VALUES(?,?,?)",
+                (
+                    int(snapshot["sample_time"]),
+                    snapshot["detector_count"],
+                    json.dumps(rates),
+                ),
+            )
+            db.execute(
+                "DELETE FROM camera_samples WHERE ts < ?",
+                (int(time.time()) - 86400 * days,),
+            )
 
     def save(self, ts, span, data, events, days):
         cutoff = ts - 86400 * days
@@ -104,6 +122,7 @@ class Store:
             )
             db.executemany("INSERT INTO events VALUES(?,?,?,?)", events)
             db.execute("DELETE FROM samples WHERE ts < ?", (cutoff,))
+            db.execute("DELETE FROM camera_samples WHERE ts < ?", (cutoff,))
             db.execute("DELETE FROM events WHERE ts < ?", (cutoff,))
 
     def history(self, window, now):

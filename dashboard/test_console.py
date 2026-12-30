@@ -135,3 +135,39 @@ class ApiTests(unittest.TestCase):
             self.assertFalse(ws.receive_json()["admin"])
         self.assertEqual(self.client.get("/api/history/invalid").status_code, 404)
         self.assertEqual(self.client.get("/api/history/live").json()["series"], [])
+
+
+class ParallelTests(unittest.TestCase):
+    def test_secondary_offline_and_totals(self):
+        def sample(name):
+            return dict(online=name != "secondary", mem=4.5, cpu=2.3)
+
+        with (
+            patch.object(host, "worker", side_effect=sample),
+            patch.object(host, "has_secondary", return_value=True),
+        ):
+            workers = host.workers()
+        self.assertEqual(set(workers), {"yolo", "arcface"})
+        self.assertFalse(workers["yolo"]["online"])
+        self.assertTrue(workers["yolo"]["primary_online"])
+        self.assertEqual(workers["yolo"]["mem"], 9)
+        self.assertEqual(workers["yolo"]["cpu"], 4.6)
+        self.assertEqual(workers["arcface"]["mem"], 4.5)
+
+    def test_camera_retention(self):
+        import sqlite3
+        from contextlib import closing
+
+        with tempfile.TemporaryDirectory() as root:
+            store = Store(Path(root) / "db")
+            now = int(time.time())
+            for ts in (now - 90000, now, now):
+                store.save_cameras(
+                    dict(sample_time=ts, detector_count=2), {"gate": [5, 4, 1, 7, 5]}, 1
+                )
+            with closing(sqlite3.connect(store.path)) as db:
+                self.assertEqual(
+                    db.execute("SELECT ts, detectors FROM camera_samples").fetchall(),
+                    [(now, 2)],
+                )
+            self.assertNotIn("gate", str(store.history("live", now)))

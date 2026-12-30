@@ -50,6 +50,13 @@ def start():
 def stop():
     if loaded():
         subprocess.run(["launchctl", "bootout", JOB], check=True)
+        # bootout may return before the old label disappears. Otherwise
+        # start() can mistake the exiting process for the replacement.
+        for _ in range(100):
+            if not loaded():
+                return
+            time.sleep(0.1)
+        raise RuntimeError("Console job did not unload")
 
 
 def set_plist(payload):
